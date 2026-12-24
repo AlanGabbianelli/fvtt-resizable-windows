@@ -1,0 +1,26 @@
+{
+  "id": "resizable-windows",
+  "title": "Resizable Windows",
+  "description": "Makes every window resizable, up to the full size of the Foundry window, over the macro hotbar.",
+  "version": "0.1.0",
+  "compatibility": {
+    "minimum": "14",
+    "verified": "14"
+  },
+  "authors": [
+    {
+      "name": "Alan Gabbianelli"
+    }
+  ],
+  "esmodules": [
+    "resizable-windows.js"
+  ],
+  "styles": [
+    {
+      "src": "resizable-windows.css",
+      "layer": "applications"
+    }
+  ],
+  "url": "https://github.com/AlanGabbianelli/fvtt-resizable-windows",
+  "bugs": "https://github.com/AlanGabbianelli/fvtt-resizable-windows/issues"
+}
