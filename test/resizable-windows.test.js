@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   wrapAttachFrameListeners,
   wrapConfigureRenderOptions,
+  wrapRefit,
   wrapRenderOuter,
 } from "../module/resizable-windows.js";
 
@@ -41,8 +42,7 @@ describe("wrapConfigureRenderOptions", () => {
 });
 
 describe("wrapAttachFrameListeners", () => {
-  const attachTo = (frame) => {
-    const app = { options: { classes: ["sheet"] } };
+  const attachTo = (frame, app = { options: { classes: ["sheet"] } }) => {
     const attachFrameListeners = function () {
       this.element = frame;
     };
@@ -78,6 +78,17 @@ describe("wrapAttachFrameListeners", () => {
     assert.deepEqual(app.options.classes, ["sheet", RESIZED]);
   });
 
+  it("remembers a resized window only once, however many times it opens", () => {
+    const handle = new EventTarget();
+    const app = attachTo(buildFrame(handle));
+    handle.dispatchEvent(new Event("pointerdown"));
+
+    attachTo(buildFrame(handle), app);
+    handle.dispatchEvent(new Event("pointerdown"));
+
+    assert.deepEqual(app.options.classes, ["sheet", RESIZED]);
+  });
+
   it("holds a window at its current size when its handle is grabbed, so it does not jump to fit its content", () => {
     const handle = new EventTarget();
     const frame = buildFrame(handle);
@@ -90,6 +101,54 @@ describe("wrapAttachFrameListeners", () => {
 
   it("leaves an application without a handle alone", () => {
     assert.doesNotThrow(() => attachTo(buildFrame(null)));
+  });
+});
+
+describe("wrapRefit", () => {
+  const open = (resizable, handle) => {
+    const app = { hasFrame: true, options: { window: { resizable }, classes: [] } };
+    wrapConfigureRenderOptions(() => {}).call(app, {});
+    wrapAttachFrameListeners(function () {
+      this.element = buildFrame(handle);
+    }).call(app);
+    return app;
+  };
+  const positionsFittedByCore = (app) => {
+    const positions = [];
+    const refit = function (position) {
+      if (!this.options.window.resizable) positions.push(position);
+    };
+    wrapRefit(refit).call(app, { left: 0 });
+    return positions;
+  };
+
+  it("lets core fit a window to its content, as it would without the module", () => {
+    const app = open(false, new EventTarget());
+
+    assert.deepEqual(positionsFittedByCore(app), [{ left: 0 }]);
+  });
+
+  it("leaves the window resizable afterwards", () => {
+    const app = open(false, new EventTarget());
+
+    positionsFittedByCore(app);
+
+    assert.equal(app.options.window.resizable, true);
+  });
+
+  it("keeps the size the user gave a window", () => {
+    const handle = new EventTarget();
+    const app = open(false, handle);
+
+    handle.dispatchEvent(new Event("pointerdown"));
+
+    assert.deepEqual(positionsFittedByCore(app), []);
+  });
+
+  it("does not fit a window its author made resizable, because core never does", () => {
+    const app = open(true, new EventTarget());
+
+    assert.deepEqual(positionsFittedByCore(app), []);
   });
 });
 
@@ -116,6 +175,18 @@ describe("wrapRenderOuter", () => {
     handle.dispatchEvent(new Event("pointerdown"));
 
     assert.equal(frame.classList.has(RESIZED), true);
+  });
+
+  it("clears a legacy window's inline maximum size when its handle is grabbed, because core obeys it", async () => {
+    const handle = new EventTarget();
+    const frame = buildFrame(handle);
+    Object.assign(frame.style, { maxWidth: "500px", maxHeight: "400px" });
+    const app = { options: { resizable: false, classes: [] } };
+
+    await wrapRenderOuter(async () => [frame]).call(app);
+    handle.dispatchEvent(new Event("pointerdown"));
+
+    assert.deepEqual([frame.style.maxWidth, frame.style.maxHeight], ["", ""]);
   });
 
   it("fixes an automatic height when a legacy handle is grabbed, because core never changes one", async () => {

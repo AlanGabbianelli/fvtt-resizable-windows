@@ -4,6 +4,12 @@
  */
 const RESIZED = "resizable-windows-resized";
 
+/**
+ * Windows this module made resizable, which the user has not resized yet.
+ * @type {WeakSet<ApplicationV2>}
+ */
+const fitted = new WeakSet();
+
 /* -------------------------------------------- */
 
 /**
@@ -26,9 +32,10 @@ function onFirstResize(frame, callback) {
 function liftMaximum(app, frame) {
   // Without an explicit size, a window capped below its content would jump to fit it.
   Object.assign(frame.style, { width: `${frame.offsetWidth}px`, height: `${frame.offsetHeight}px` });
+  fitted.delete(app);
   frame.classList.add(RESIZED);
   // Core builds the frame from these classes when the window opens again.
-  app.options.classes.push(RESIZED);
+  if (!app.options.classes.includes(RESIZED)) app.options.classes.push(RESIZED);
 }
 
 /* -------------------------------------------- */
@@ -40,7 +47,11 @@ function liftMaximum(app, frame) {
  */
 export function wrapConfigureRenderOptions(original) {
   return function (options) {
-    if (this.hasFrame) this.options.window.resizable = true;
+    const { window } = this.options;
+    if (this.hasFrame && !window.resizable) {
+      fitted.add(this);
+      window.resizable = true;
+    }
     return original.call(this, options);
   };
 }
@@ -62,6 +73,23 @@ export function wrapAttachFrameListeners(original) {
 /* -------------------------------------------- */
 
 /**
+ * Wrap ApplicationV2#_refit so core still fits a window to its content until the user resizes it.
+ * @param {Function} original  The core method.
+ * @returns {Function}         The wrapped method.
+ */
+export function wrapRefit(original) {
+  return function (position) {
+    if (!fitted.has(this)) return original.call(this, position);
+    // Core never fits a resizable window.
+    this.options.window.resizable = false;
+    original.call(this, position);
+    this.options.window.resizable = true;
+  };
+}
+
+/* -------------------------------------------- */
+
+/**
  * Wrap Application#_renderOuter so every legacy window can be resized, which lifts its maximum size.
  * @param {Function} original  The core method.
  * @returns {Function}         The wrapped method.
@@ -75,6 +103,8 @@ export function wrapRenderOuter(original) {
       // Core ignores the height a legacy window is given while this option is "auto".
       this.options.height = frame.offsetHeight;
       liftMaximum(this, frame);
+      // Core holds a legacy window to its inline maximum, whatever the stylesheet says.
+      Object.assign(frame.style, { maxWidth: "", maxHeight: "" });
     });
     return html;
   };
