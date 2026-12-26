@@ -1,0 +1,7 @@
+/* biome-ignore-all lint/complexity/noImportantStyles: beats inline and !important limits (layer in module.json) */
+
+/* Core collapses a window through its maximum size, so one being minimized or closed keeps it. */
+.resizable-windows-resized:not(.minimizing, .minimized) {
+  max-width: calc(100vw / var(--resizable-windows-scale)) !important;
+  max-height: calc(100vh / var(--resizable-windows-scale)) !important;
+}
