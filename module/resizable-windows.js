@@ -21,8 +21,9 @@ const SCALE = "--resizable-windows-scale";
 function liftMaximumOnGrab(app, frame, onGrab) {
   const handle = frame.querySelector(".window-resize-handle, .window-resizable-handle");
   const listener = () => {
-    // The size a window shows while core minimizes it is not its own.
+    // The size a window shows while core minimizes or closes it is not its own.
     if (app.minimized ?? app._minimized !== false) return;
+    if (app.closing ?? app.state === app.constructor.RENDER_STATES.CLOSING) return;
     onGrab();
     liftMaximum(app, frame);
   };
