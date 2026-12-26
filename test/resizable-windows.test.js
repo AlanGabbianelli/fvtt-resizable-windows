@@ -156,6 +156,17 @@ describe("wrapAttachFrameListeners", () => {
     assert.deepEqual(sizeOf(frame), { width: "600px", height: "800px" });
   });
 
+  it("clears an inline maximum size when a handle is grabbed, because an !important one beats the stylesheet", () => {
+    const handle = new EventTarget();
+    const frame = buildFrame(handle, ".window-resize-handle");
+    Object.assign(frame.style, { maxWidth: "500px", maxHeight: "400px" });
+    attachTo(frame);
+
+    grab(handle);
+
+    assert.deepEqual([frame.style.maxWidth, frame.style.maxHeight], ["", ""]);
+  });
+
   it("has core start from the size a window shows, and leaves an automatic one for core to replace", () => {
     const handle = buildOrderedHandle();
     const app = attachTo(buildFrame(handle, ".window-resize-handle"));
