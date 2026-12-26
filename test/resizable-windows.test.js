@@ -11,6 +11,7 @@ import {
 
 const RESIZED = "resizable-windows-resized";
 const SCALE = "--resizable-windows-scale";
+const RENDER_STATES = { CLOSING: -2, RENDERED: 2 };
 
 const buildFrame = (handle, selector) => ({
   classList: new Set(),
@@ -85,6 +86,8 @@ describe("wrapAttachFrameListeners", () => {
     options: { classes: ["sheet"], window: { resizable: false } },
     position: { width: 900, height: "auto", scale: 1 },
     minimized: false,
+    state: RENDER_STATES.RENDERED,
+    constructor: { RENDER_STATES },
   });
   const attachTo = (frame, app = buildApp()) => {
     const attachFrameListeners = function () {
@@ -206,6 +209,15 @@ describe("wrapAttachFrameListeners", () => {
     assert.deepEqual([app.options, app.position], [buildApp().options, buildApp().position]);
   });
 
+  it("leaves a window alone while core closes it, so it opens again at its own size", () => {
+    const handle = new EventTarget();
+    const app = attachTo(buildFrame(handle, ".window-resize-handle"), { ...buildApp(), state: RENDER_STATES.CLOSING });
+
+    grab(handle);
+
+    assert.deepEqual([app.options, app.position], [buildApp().options, buildApp().position]);
+  });
+
   it("leaves an application without a handle alone", () => {
     assert.doesNotThrow(() => attachTo(buildFrame(null)));
   });
@@ -245,6 +257,7 @@ describe("wrapRenderOuter", () => {
     options: { resizable: false, classes: [], height: "auto", ...options },
     position: { width: 900, height: 950, scale: null },
     _minimized: false,
+    closing: false,
   });
   const open = async (handle, app = buildApp()) => {
     const frame = buildFrame(handle, ".window-resizable-handle");
@@ -295,6 +308,15 @@ describe("wrapRenderOuter", () => {
     grab(handle);
 
     assert.deepEqual(app.start, { width: 600, height: 800, scale: null });
+  });
+
+  it("leaves a legacy window alone while core closes it, so it opens again at its own size", async () => {
+    const handle = new EventTarget();
+    const { app } = await open(handle, { ...buildApp(), closing: true });
+
+    grab(handle);
+
+    assert.deepEqual([app.options.height, app.position.height], ["auto", 950]);
   });
 
   it("treats a legacy window without a scale as one at full size", async () => {
