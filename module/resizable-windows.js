@@ -42,6 +42,8 @@ function liftMaximum(app, frame) {
   if (app.position.height !== "auto") app.position.height = height;
   // Without an explicit size, a window capped below its content would jump to fit it.
   Object.assign(frame.style, { width: `${width}px`, height: `${height}px` });
+  // An inline maximum marked !important beats the one in the stylesheet.
+  Object.assign(frame.style, { maxWidth: "", maxHeight: "" });
   frame.classList.add(RESIZED);
   // Core builds the frame from these classes when the window opens again.
   if (!app.options.classes.includes(RESIZED)) app.options.classes.push(RESIZED);
