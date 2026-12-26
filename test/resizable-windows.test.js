@@ -136,6 +136,17 @@ describe("wrapRefit", () => {
     assert.equal(app.options.window.resizable, true);
   });
 
+  it("leaves the window resizable even if core fails to fit it", () => {
+    const app = open(false, new EventTarget());
+    const refit = () => {
+      throw new Error("No parent element");
+    };
+
+    assert.throws(() => wrapRefit(refit).call(app), { message: "No parent element" });
+
+    assert.equal(app.options.window.resizable, true);
+  });
+
   it("keeps the size the user gave a window", () => {
     const handle = new EventTarget();
     const app = open(false, handle);
@@ -159,7 +170,7 @@ describe("wrapRenderOuter", () => {
       resizableWhenFrameBuilt = this.options.resizable;
       return [buildFrame(new EventTarget())];
     };
-    const app = { options: { resizable: false, classes: [] } };
+    const app = { options: { resizable: false, classes: [] }, position: {} };
 
     await wrapRenderOuter(renderOuter).call(app);
 
@@ -169,7 +180,7 @@ describe("wrapRenderOuter", () => {
   it("lifts the maximum size of a legacy window when its handle is grabbed", async () => {
     const handle = new EventTarget();
     const frame = buildFrame(handle);
-    const app = { options: { resizable: false, classes: [] } };
+    const app = { options: { resizable: false, classes: [] }, position: {} };
 
     await wrapRenderOuter(async () => [frame]).call(app);
     handle.dispatchEvent(new Event("pointerdown"));
@@ -181,7 +192,7 @@ describe("wrapRenderOuter", () => {
     const handle = new EventTarget();
     const frame = buildFrame(handle);
     Object.assign(frame.style, { maxWidth: "500px", maxHeight: "400px" });
-    const app = { options: { resizable: false, classes: [] } };
+    const app = { options: { resizable: false, classes: [] }, position: {} };
 
     await wrapRenderOuter(async () => [frame]).call(app);
     handle.dispatchEvent(new Event("pointerdown"));
@@ -189,9 +200,30 @@ describe("wrapRenderOuter", () => {
     assert.deepEqual([frame.style.maxWidth, frame.style.maxHeight], ["", ""]);
   });
 
+  it("has core resize a legacy window from the size it shows, not from a stored one its maximum hides", async () => {
+    const listeners = { capture: [], bubble: [] };
+    const handle = {
+      addEventListener: (_type, callback, options) => listeners[options?.capture ? "capture" : "bubble"].push(callback),
+    };
+    const app = { options: { resizable: false, classes: [] }, position: { width: 900, height: 950 } };
+    let start;
+    const renderOuter = async () => {
+      handle.addEventListener("pointerdown", () => {
+        start = { ...app.position };
+      });
+      return [buildFrame(handle)];
+    };
+
+    await wrapRenderOuter(renderOuter).call(app);
+    // Browsers call the capture listeners first, but the EventTarget of Node does not.
+    for (const listener of [...listeners.capture, ...listeners.bubble]) listener();
+
+    assert.deepEqual(start, { width: 600, height: 800 });
+  });
+
   it("fixes an automatic height when a legacy handle is grabbed, because core never changes one", async () => {
     const handle = new EventTarget();
-    const app = { options: { resizable: false, classes: [], height: "auto" } };
+    const app = { options: { resizable: false, classes: [], height: "auto" }, position: {} };
 
     await wrapRenderOuter(async () => [buildFrame(handle)]).call(app);
     handle.dispatchEvent(new Event("pointerdown"));
@@ -201,7 +233,7 @@ describe("wrapRenderOuter", () => {
 
   it("gives core back the frame it built", async () => {
     const html = [buildFrame(new EventTarget())];
-    const app = { options: { resizable: false, classes: [] } };
+    const app = { options: { resizable: false, classes: [] }, position: {} };
 
     assert.equal(await wrapRenderOuter(async () => html).call(app), html);
   });

@@ -19,7 +19,8 @@ const fitted = new WeakSet();
  */
 function onFirstResize(frame, callback) {
   const handle = frame.querySelector(".window-resize-handle, .window-resizable-handle");
-  handle?.addEventListener("pointerdown", callback, { once: true });
+  // Core reads the size a legacy window starts from in its own listener, so this one has to run first.
+  handle?.addEventListener("pointerdown", callback, { once: true, capture: true });
 }
 
 /* -------------------------------------------- */
@@ -82,8 +83,11 @@ export function wrapRefit(original) {
     if (!fitted.has(this)) return original.call(this, position);
     // Core never fits a resizable window.
     this.options.window.resizable = false;
-    original.call(this, position);
-    this.options.window.resizable = true;
+    try {
+      original.call(this, position);
+    } finally {
+      this.options.window.resizable = true;
+    }
   };
 }
 
@@ -102,6 +106,8 @@ export function wrapRenderOuter(original) {
     onFirstResize(frame, () => {
       // Core ignores the height a legacy window is given while this option is "auto".
       this.options.height = frame.offsetHeight;
+      // Core stores a size which ignores the maximum a stylesheet gives a legacy window.
+      Object.assign(this.position, { width: frame.offsetWidth, height: frame.offsetHeight });
       liftMaximum(this, frame);
       // Core holds a legacy window to its inline maximum, whatever the stylesheet says.
       Object.assign(frame.style, { maxWidth: "", maxHeight: "" });
