@@ -2,6 +2,6 @@
 
 /* Core collapses a window through its maximum size, so one being minimized or closed keeps it. */
 .resizable-windows-resized:not(.minimizing, .minimized) {
-  max-width: 100vw !important;
-  max-height: 100vh !important;
+  max-width: calc(100vw / var(--resizable-windows-scale)) !important;
+  max-height: calc(100vh / var(--resizable-windows-scale)) !important;
 }
