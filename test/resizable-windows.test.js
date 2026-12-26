@@ -83,6 +83,7 @@ describe("wrapAttachFrameListeners", () => {
   const buildApp = () => ({
     options: { classes: ["sheet"], window: { resizable: false } },
     position: { width: 900, height: "auto", scale: 1 },
+    minimized: false,
   });
   const attachTo = (frame, app = buildApp()) => {
     const attachFrameListeners = function () {
@@ -172,6 +173,26 @@ describe("wrapAttachFrameListeners", () => {
     assert.equal(frame.style[SCALE], 0.8);
   });
 
+  it("follows a scale which changed after the window opened", () => {
+    const handle = new EventTarget();
+    const frame = buildFrame(handle, ".window-resize-handle");
+    const app = attachTo(frame);
+    app.position.scale = 0.5;
+
+    grab(handle);
+
+    assert.equal(frame.style[SCALE], 0.5);
+  });
+
+  it("leaves a window alone while core minimizes it, because the size it shows is not its own", () => {
+    const handle = new EventTarget();
+    const app = attachTo(buildFrame(handle, ".window-resize-handle"), { ...buildApp(), minimized: true });
+
+    grab(handle);
+
+    assert.deepEqual([app.options, app.position], [buildApp().options, buildApp().position]);
+  });
+
   it("leaves an application without a handle alone", () => {
     assert.doesNotThrow(() => attachTo(buildFrame(null)));
   });
@@ -181,6 +202,7 @@ describe("wrapRenderOuter", () => {
   const buildApp = (options) => ({
     options: { resizable: false, classes: [], height: "auto", ...options },
     position: { width: 900, height: 950, scale: null },
+    _minimized: false,
   });
   const open = async (handle, app = buildApp()) => {
     const frame = buildFrame(handle, ".window-resizable-handle");
@@ -240,6 +262,18 @@ describe("wrapRenderOuter", () => {
     grab(handle);
 
     assert.equal(app.options.height, 800);
+  });
+
+  it("leaves a legacy window alone while core minimizes it, and lifts its maximum size the next time", async () => {
+    const handle = new EventTarget();
+    const { app, frame } = await open(handle, { ...buildApp(), _minimized: null });
+
+    grab(handle);
+    assert.deepEqual([app.options.height, app.position.height], ["auto", 950]);
+
+    app._minimized = false;
+    grab(handle);
+    assert.equal(frame.classList.has(RESIZED), true);
   });
 
   it("treats a legacy window without a scale as one at full size", async () => {

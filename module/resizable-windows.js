@@ -7,21 +7,25 @@ const RESIZED = "resizable-windows-resized";
 /* -------------------------------------------- */
 
 /**
- * Lift the maximum size of a window the first time its resize handle is grabbed.
+ * Lift the maximum size of a window when its resize handle is grabbed.
  * @param {ApplicationV2|Application} app  The application which owns the window.
  * @param {HTMLElement} frame              The outer element of the window.
  * @param {Function} onGrab                A callback to run before the maximum size is lifted.
  */
 function liftMaximumOnGrab(app, frame, onGrab) {
   // The maximum size in the stylesheet applies before core scales the window.
-  frame.style.setProperty("--resizable-windows-scale", app.position.scale ?? 1);
+  const applyScale = () => frame.style.setProperty("--resizable-windows-scale", app.position.scale ?? 1);
+  applyScale();
   const handle = frame.querySelector(".window-resize-handle, .window-resizable-handle");
   const listener = () => {
+    // The size a window shows while core minimizes it is not its own.
+    if (app.minimized ?? app._minimized !== false) return;
+    applyScale();
     onGrab();
     liftMaximum(app, frame);
   };
   // Core reads the size a window starts from in its own listener, so this one has to run first.
-  handle?.addEventListener("pointerdown", listener, { once: true, capture: true });
+  handle?.addEventListener("pointerdown", listener, { capture: true });
 }
 
 /* -------------------------------------------- */
