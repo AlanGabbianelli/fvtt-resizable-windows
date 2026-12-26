@@ -6,6 +6,7 @@ import {
   wrapRenderOuter,
   wrapSetPosition,
   wrapUpdateFrame,
+  wrapUpdatePosition,
 } from "../module/resizable-windows.js";
 
 const RESIZED = "resizable-windows-resized";
@@ -176,23 +177,24 @@ describe("wrapAttachFrameListeners", () => {
     assert.deepEqual(app.start, { width: 600, height: "auto", scale: 1 });
   });
 
-  it("tells the stylesheet the scale of a window, which its maximum size depends on", () => {
-    const frame = buildFrame(new EventTarget(), ".window-resize-handle");
-
+  it("tells the stylesheet the scale a window has when its handle is grabbed", () => {
+    const handle = new EventTarget();
+    const frame = buildFrame(handle, ".window-resize-handle");
     attachTo(frame, { ...buildApp(), position: { scale: 0.8 } });
+
+    grab(handle);
 
     assert.equal(frame.style[SCALE], 0.8);
   });
 
-  it("follows a scale which changed after the window opened", () => {
+  it("lifts the maximum size with any mouse button, because core resizes a window with any of them", () => {
     const handle = new EventTarget();
     const frame = buildFrame(handle, ".window-resize-handle");
-    const app = attachTo(frame);
-    app.position.scale = 0.5;
+    attachTo(frame);
 
-    grab(handle);
+    handle.dispatchEvent(Object.assign(new Event("pointerdown"), { button: 2 }));
 
-    assert.equal(frame.style[SCALE], 0.5);
+    assert.equal(frame.classList.has(RESIZED), true);
   });
 
   it("leaves a window alone while core minimizes it, because the size it shows is not its own", () => {
@@ -206,6 +208,35 @@ describe("wrapAttachFrameListeners", () => {
 
   it("leaves an application without a handle alone", () => {
     assert.doesNotThrow(() => attachTo(buildFrame(null)));
+  });
+});
+
+describe("wrapUpdatePosition", () => {
+  const updatePosition = function (position) {
+    return { ...position, scaleInStylesheet: this.element?.style[SCALE] };
+  };
+  const buildApp = (classes) => ({ options: { classes }, element: buildFrame() });
+
+  it("tells the stylesheet the scale of a resized window before core reads its maximum size", () => {
+    const position = wrapUpdatePosition(updatePosition).call(buildApp([RESIZED]), { width: 600, scale: 0.8 });
+
+    assert.deepEqual(position, { width: 600, scale: 0.8, scaleInStylesheet: 0.8 });
+  });
+
+  it("treats a resized window without a scale as one at full size", () => {
+    assert.equal(wrapUpdatePosition(updatePosition).call(buildApp([RESIZED]), {}).scaleInStylesheet, 1);
+  });
+
+  it("leaves a window the user has not resized alone", () => {
+    const position = wrapUpdatePosition(updatePosition).call(buildApp(["sheet"]), { scale: 0.8 });
+
+    assert.equal(position.scaleInStylesheet, undefined);
+  });
+
+  it("gives core the position of a resized window which is not open", () => {
+    const app = { options: { classes: [RESIZED] } };
+
+    assert.equal(wrapUpdatePosition(updatePosition).call(app, { width: 600 }).width, 600);
   });
 });
 
@@ -266,6 +297,15 @@ describe("wrapRenderOuter", () => {
     assert.deepEqual(app.start, { width: 600, height: 800, scale: null });
   });
 
+  it("treats a legacy window without a scale as one at full size", async () => {
+    const handle = new EventTarget();
+    const { frame } = await open(handle);
+
+    grab(handle);
+
+    assert.equal(frame.style[SCALE], 1);
+  });
+
   it("fixes an automatic height when a legacy handle is grabbed, because core never changes one", async () => {
     const handle = new EventTarget();
     const { app } = await open(handle);
@@ -287,12 +327,6 @@ describe("wrapRenderOuter", () => {
     assert.equal(frame.classList.has(RESIZED), true);
   });
 
-  it("treats a legacy window without a scale as one at full size", async () => {
-    const { frame } = await open(new EventTarget());
-
-    assert.equal(frame.style[SCALE], 1);
-  });
-
   it("gives core back the frame it built", async () => {
     const html = [buildFrame(new EventTarget(), ".window-resizable-handle")];
 
@@ -301,35 +335,53 @@ describe("wrapRenderOuter", () => {
 });
 
 describe("wrapSetPosition", () => {
-  const maximumReadByCore = (classes) => {
+  const setPosition = function (position) {
+    return { ...position, styleReadByCore: { ...this.style } };
+  };
+  const buildApp = (classes, scale = null) => {
     const style = { maxWidth: "500px", maxHeight: "400px" };
-    const app = { options: { classes }, element: { css: (styles) => Object.assign(style, styles) } };
-    let maximum;
-    wrapSetPosition(() => {
-      maximum = [style.maxWidth, style.maxHeight];
-    }).call(app);
-    return maximum;
+    const element = { css: (styles) => Object.assign(style, styles) };
+    return { options: { classes }, position: { scale }, element, style };
   };
 
   it("clears the inline maximum size of a resized legacy window before core reads it", () => {
-    assert.deepEqual(maximumReadByCore(["sheet", RESIZED]), ["", ""]);
+    const { styleReadByCore } = wrapSetPosition(setPosition).call(buildApp(["sheet", RESIZED]));
+
+    assert.deepEqual([styleReadByCore.maxWidth, styleReadByCore.maxHeight], ["", ""]);
   });
 
-  it("keeps the inline maximum size of a legacy window the user has not resized", () => {
-    assert.deepEqual(maximumReadByCore(["sheet"]), ["500px", "400px"]);
+  it("leaves a legacy window the user has not resized alone", () => {
+    const { styleReadByCore } = wrapSetPosition(setPosition).call(buildApp(["sheet"], 0.8));
+
+    assert.deepEqual(styleReadByCore, { maxWidth: "500px", maxHeight: "400px" });
+  });
+
+  it("tells the stylesheet the scale a resized legacy window is given", () => {
+    const { styleReadByCore } = wrapSetPosition(setPosition).call(buildApp([RESIZED], 1), { scale: 0.5 });
+
+    assert.equal(styleReadByCore[SCALE], 0.5);
+  });
+
+  it("keeps the scale of a resized legacy window which is only moved", () => {
+    const { styleReadByCore } = wrapSetPosition(setPosition).call(buildApp([RESIZED], 0.8), { left: 100 });
+
+    assert.equal(styleReadByCore[SCALE], 0.8);
+  });
+
+  it("treats a resized legacy window without a scale as one at full size", () => {
+    const { styleReadByCore } = wrapSetPosition(setPosition).call(buildApp([RESIZED]));
+
+    assert.equal(styleReadByCore[SCALE], 1);
   });
 
   it("gives core the position it was asked for, and returns the one core set", () => {
-    const app = { options: { classes: [] } };
-    const setPosition = (position) => ({ ...position, scale: 1 });
-
-    assert.deepEqual(wrapSetPosition(setPosition).call(app, { width: 600 }), { width: 600, scale: 1 });
+    assert.equal(wrapSetPosition(setPosition).call(buildApp([]), { width: 600 }).width, 600);
   });
 });
 
 describe("the module script", () => {
   it("wraps the core methods when Foundry starts", async () => {
-    const newer = ["_renderFrame", "_updateFrame", "_attachFrameListeners"];
+    const newer = ["_renderFrame", "_updateFrame", "_attachFrameListeners", "_updatePosition"];
     const legacy = ["_renderOuter", "setPosition"];
     const core = () => {};
     const build = (methods) => ({ prototype: Object.fromEntries(methods.map((method) => [method, core])) });
