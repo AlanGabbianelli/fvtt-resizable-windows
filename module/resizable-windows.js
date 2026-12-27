@@ -16,14 +16,18 @@ const SCALE = "--resizable-windows-scale";
  * Lift the maximum size of a window when its resize handle is grabbed.
  * @param {ApplicationV2|Application} app  The application which owns the window.
  * @param {HTMLElement} frame              The outer element of the window.
+ * @param {HTMLElement|null} handle        The resize handle of the window.
  * @param {Function} onGrab                A callback to run before the maximum size is lifted.
  */
-function liftMaximumOnGrab(app, frame, onGrab) {
-  const handle = frame.querySelector(".window-resize-handle, .window-resizable-handle");
-  const listener = () => {
-    // The size a window shows while core minimizes or closes it is not its own.
-    if (app.minimized ?? app._minimized !== false) return;
-    if (app.closing ?? app.state === app.constructor.RENDER_STATES.CLOSING) return;
+function liftMaximumOnGrab(app, frame, handle, onGrab) {
+  const listener = (event) => {
+    const minimized = app.minimized ?? app._minimized !== false;
+    const closing = app.closing ?? app.state === app.constructor.RENDER_STATES.CLOSING;
+    // The size a window shows meanwhile is not its own, so core must not start from it either.
+    if (minimized || closing) {
+      event.stopImmediatePropagation();
+      return;
+    }
     onGrab();
     liftMaximum(app, frame);
   };
@@ -41,9 +45,8 @@ function liftMaximumOnGrab(app, frame, onGrab) {
  */
 function liftMaximum(app, frame) {
   const { offsetWidth: width, offsetHeight: height } = frame;
-  // Core can store a larger size than a maximum lets the window show. It replaces an automatic one by itself.
-  if (app.position.width !== "auto") app.position.width = width;
-  if (app.position.height !== "auto") app.position.height = height;
+  // Core can store a larger size than a maximum lets the window show.
+  Object.assign(app.position, { width, height });
   // Without an explicit size, a window capped below its content would jump to fit it.
   Object.assign(frame.style, { width: `${width}px`, height: `${height}px` });
   // An inline maximum marked !important beats the one in the stylesheet.
@@ -100,10 +103,25 @@ export function wrapUpdateFrame(original) {
 export function wrapAttachFrameListeners(original) {
   return function () {
     original.call(this);
-    liftMaximumOnGrab(this, this.element, () => {
+    const frame = this.element;
+    liftMaximumOnGrab(this, frame, frame.querySelector(".window-resize-handle"), () => {
       this.options.window.resizable = true;
+      // Core goes back to an automatic size in the options whenever the window renders.
+      Object.assign(this.options.position, { width: frame.offsetWidth, height: frame.offsetHeight });
     });
   };
+}
+
+/* -------------------------------------------- */
+
+/**
+ * Clear an inline maximum size a resized window is given again when it renders.
+ * @param {ApplicationV2} app  The application which has rendered.
+ */
+export function clearInlineMaximum(app) {
+  // Core keeps a minimized window small with an inline maximum size.
+  if (app.minimized || !app.options.classes.includes(RESIZED)) return;
+  Object.assign(app.element.style, { maxWidth: "", maxHeight: "" });
 }
 
 /* -------------------------------------------- */
@@ -133,9 +151,12 @@ export function wrapRenderOuter(original) {
     this.options.resizable ||= true;
     const html = await original.call(this);
     const [frame] = html;
-    liftMaximumOnGrab(this, frame, () => {
+    const { selector, resizeY } = this.options.resizable;
+    // Core only adds its own handle if the author's selector finds none.
+    const handle = frame.querySelector(selector) ?? frame.querySelector(".window-resizable-handle");
+    liftMaximumOnGrab(this, frame, handle, () => {
       // Core ignores the height a legacy window is given while this option is "auto".
-      this.options.height = frame.offsetHeight;
+      if (resizeY !== false) this.options.height = frame.offsetHeight;
     });
     return html;
   };
