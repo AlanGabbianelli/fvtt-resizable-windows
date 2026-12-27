@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  clearInlineMaximum,
   wrapAttachFrameListeners,
   wrapRenderFrame,
   wrapRenderOuter,
@@ -22,7 +23,7 @@ const buildFrame = (handle, selector) => ({
   },
   offsetWidth: 600,
   offsetHeight: 800,
-  querySelector: (selectors) => (selectors.split(", ").includes(selector) ? handle : null),
+  querySelector: (query) => (query === selector ? handle : null),
 });
 
 const sizeOf = ({ style }) => ({ width: style.width, height: style.height });
@@ -35,7 +36,9 @@ const buildOrderedHandle = () => {
   return {
     addEventListener: (_type, callback, options) => listeners[options?.capture ? "capture" : "bubble"].push(callback),
     dispatchEvent: () => {
-      for (const listener of [...listeners.capture, ...listeners.bubble]) listener();
+      let stopped = false;
+      const event = { stopImmediatePropagation: () => (stopped = true) };
+      for (const listener of [...listeners.capture, ...listeners.bubble]) if (!stopped) listener(event);
     },
   };
 };
@@ -83,7 +86,7 @@ describe("wrapUpdateFrame", () => {
 
 describe("wrapAttachFrameListeners", () => {
   const buildApp = () => ({
-    options: { classes: ["sheet"], window: { resizable: false } },
+    options: { classes: ["sheet"], window: { resizable: false }, position: { width: 900, height: "auto" } },
     position: { width: 900, height: "auto", scale: 1 },
     minimized: false,
     state: RENDER_STATES.RENDERED,
@@ -171,13 +174,22 @@ describe("wrapAttachFrameListeners", () => {
     assert.deepEqual([frame.style.maxWidth, frame.style.maxHeight], ["", ""]);
   });
 
-  it("has core start from the size a window shows, and leaves an automatic one for core to replace", () => {
+  it("has core start from the size a window shows, even if its height is automatic", () => {
     const handle = buildOrderedHandle();
     const app = attachTo(buildFrame(handle, ".window-resize-handle"));
 
     grab(handle);
 
-    assert.deepEqual(app.start, { width: 600, height: "auto", scale: 1 });
+    assert.deepEqual(app.start, { width: 600, height: 800, scale: 1 });
+  });
+
+  it("replaces an automatic height in the options too, because core goes back to it on the next render", () => {
+    const handle = new EventTarget();
+    const app = attachTo(buildFrame(handle, ".window-resize-handle"));
+
+    grab(handle);
+
+    assert.deepEqual(app.options.position, { width: 600, height: 800 });
   });
 
   it("tells the stylesheet the scale a window has when its handle is grabbed", () => {
@@ -218,8 +230,44 @@ describe("wrapAttachFrameListeners", () => {
     assert.deepEqual([app.options, app.position], [buildApp().options, buildApp().position]);
   });
 
+  for (const [action, changes] of [
+    ["minimizes", { minimized: true }],
+    ["closes", { state: RENDER_STATES.CLOSING }],
+  ]) {
+    it(`keeps core from starting to resize a window while it ${action} it`, () => {
+      const handle = buildOrderedHandle();
+      const app = attachTo(buildFrame(handle, ".window-resize-handle"), { ...buildApp(), ...changes });
+
+      grab(handle);
+
+      assert.equal(app.start, undefined);
+    });
+  }
+
   it("leaves an application without a handle alone", () => {
     assert.doesNotThrow(() => attachTo(buildFrame(null)));
+  });
+});
+
+describe("clearInlineMaximum", () => {
+  const render = (app) => {
+    const style = { maxWidth: "500px", maxHeight: "400px" };
+    clearInlineMaximum({ minimized: false, element: { style }, ...app });
+    return style;
+  };
+
+  it("clears an inline maximum size a resized window is given again when it renders", () => {
+    assert.deepEqual(render({ options: { classes: [RESIZED] } }), { maxWidth: "", maxHeight: "" });
+  });
+
+  it("leaves a window the user has not resized alone", () => {
+    assert.deepEqual(render({ options: { classes: ["sheet"] } }), { maxWidth: "500px", maxHeight: "400px" });
+  });
+
+  it("leaves a minimized window alone, because core keeps it small with an inline maximum size", () => {
+    const style = render({ options: { classes: [RESIZED] }, minimized: true });
+
+    assert.deepEqual(style, { maxWidth: "500px", maxHeight: "400px" });
   });
 });
 
@@ -259,8 +307,8 @@ describe("wrapRenderOuter", () => {
     _minimized: false,
     closing: false,
   });
-  const open = async (handle, app = buildApp()) => {
-    const frame = buildFrame(handle, ".window-resizable-handle");
+  const open = async (handle, app = buildApp(), selector = ".window-resizable-handle") => {
+    const frame = buildFrame(handle, selector);
     const renderOuter = async function () {
       this.resizableWhenFrameBuilt = this.options.resizable;
       handle.addEventListener("pointerdown", () => {
@@ -319,6 +367,15 @@ describe("wrapRenderOuter", () => {
     assert.deepEqual([app.options.height, app.position.height], ["auto", 950]);
   });
 
+  it("lifts the maximum size of a legacy window whose author chose another handle", async () => {
+    const handle = new EventTarget();
+    const { frame } = await open(handle, buildApp({ resizable: { selector: ".corner" } }), ".corner");
+
+    grab(handle);
+
+    assert.equal(frame.classList.has(RESIZED), true);
+  });
+
   it("treats a legacy window without a scale as one at full size", async () => {
     const handle = new EventTarget();
     const { frame } = await open(handle);
@@ -335,6 +392,15 @@ describe("wrapRenderOuter", () => {
     grab(handle);
 
     assert.equal(app.options.height, 800);
+  });
+
+  it("keeps an automatic height if the author only lets a legacy window change its width", async () => {
+    const handle = new EventTarget();
+    const { app } = await open(handle, buildApp({ resizable: { resizeY: false } }));
+
+    grab(handle);
+
+    assert.equal(app.options.height, "auto");
   });
 
   it("leaves a legacy window alone while core minimizes it, and lifts its maximum size the next time", async () => {
@@ -410,11 +476,16 @@ describe("the module script", () => {
     const ApplicationV2 = build(newer);
     const Application = build(legacy);
     globalThis.foundry = { applications: { api: { ApplicationV2 } }, appv1: { api: { Application } } };
-    globalThis.Hooks = { once: (hook, callback) => hook === "init" && callback() };
+    const hooks = {};
+    globalThis.Hooks = {
+      once: (hook, callback) => hook === "init" && callback(),
+      on: (hook, callback) => (hooks[hook] = callback),
+    };
 
     await import("../resizable-windows.js");
 
     for (const method of newer) assert.notEqual(ApplicationV2.prototype[method], core, method);
     for (const method of legacy) assert.notEqual(Application.prototype[method], core, method);
+    assert.equal(hooks.renderApplicationV2, clearInlineMaximum);
   });
 });

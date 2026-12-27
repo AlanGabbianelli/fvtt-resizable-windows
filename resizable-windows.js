@@ -1,4 +1,5 @@
 import {
+  clearInlineMaximum,
   wrapAttachFrameListeners,
   wrapRenderFrame,
   wrapRenderOuter,
@@ -18,3 +19,5 @@ Hooks.once("init", () => {
   legacy._renderOuter = wrapRenderOuter(legacy._renderOuter);
   legacy.setPosition = wrapSetPosition(legacy.setPosition);
 });
+
+Hooks.on("renderApplicationV2", clearInlineMaximum);
