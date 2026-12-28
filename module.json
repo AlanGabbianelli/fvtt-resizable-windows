@@ -22,5 +22,7 @@
     }
   ],
   "url": "https://github.com/AlanGabbianelli/fvtt-resizable-windows",
+  "manifest": "https://github.com/AlanGabbianelli/fvtt-resizable-windows/releases/latest/download/module.json",
+  "download": "https://github.com/AlanGabbianelli/fvtt-resizable-windows/releases/download/v0.1.0/resizable-windows-v0.1.0.zip",
   "bugs": "https://github.com/AlanGabbianelli/fvtt-resizable-windows/issues"
 }
